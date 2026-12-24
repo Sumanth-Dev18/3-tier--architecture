@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RailConnect | Train Reservation</title>
+  <style>
+    :root { --navy:#10233f; --blue:#1769aa; --pale:#eef5fb; --ink:#172b4d; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:Arial,sans-serif; background:#f4f7fb; color:var(--ink); }
+    header { background:var(--navy); color:white; padding:22px max(5%, calc((100% - 1100px)/2)); }
+    header h1 { margin:0 0 6px; } header p { margin:0; color:#d7e6f5; }
+    main { max-width:1100px; margin:28px auto; padding:0 18px; }
+    .hero { background:linear-gradient(120deg,#1769aa,#39a0c8); color:white; padding:28px; border-radius:14px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:18px; margin-top:20px; }
+    section { background:white; padding:22px; border-radius:12px; box-shadow:0 3px 16px #10233f12; }
+    h2 { margin-top:0; } label { display:block; font-weight:bold; margin:12px 0 6px; }
+    input,select,button { width:100%; padding:12px; border:1px solid #cbd5e1; border-radius:7px; font-size:15px; }
+    button { margin-top:14px; border:0; background:var(--blue); color:white; font-weight:bold; cursor:pointer; }
+    button:hover { background:#0f4f83; }
+    .train { border:1px solid #dbe5ef; border-radius:9px; padding:13px; margin:10px 0; }
+    .muted { color:#64748b; } #message { margin-top:14px; padding:12px; border-radius:8px; white-space:pre-wrap; }
+    .ok { background:#e8f7ed; color:#176534; } .err { background:#fff0f0; color:#9b1c1c; }
+    footer { text-align:center; color:#64748b; padding:25px; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>🚆 RailConnect</h1>
+  <p>Simple online train reservation portal — learning project</p>
+</header>
+<main>
+  <div class="hero">
+    <h2>Plan your journey</h2>
+    <p>Explore sample trains, reserve a seat and retrieve your PNR.</p>
+  </div>
+  <div class="grid">
+    <section>
+      <h2>Available trains</h2>
+      <button id="loadTrains">Refresh trains</button>
+      <div id="trains" class="muted">Loading trains…</div>
+    </section>
+    <section>
+      <h2>Book a ticket</h2>
+      <form id="bookingForm">
+        <label for="trainId">Train</label><select id="trainId" required></select>
+        <label for="passengerName">Passenger name</label><input id="passengerName" maxlength="80" required>
+        <label for="age">Age</label><input id="age" type="number" min="1" max="120" required>
+        <label for="travelDate">Journey date</label><input id="travelDate" type="date" required>
+        <label for="seats">Seats</label><input id="seats" type="number" min="1" max="6" value="1" required>
+        <button type="submit">Book ticket</button>
+      </form>
+    </section>
+    <section>
+      <h2>Check PNR</h2>
+      <form id="pnrForm">
+        <label for="pnr">PNR number</label><input id="pnr" required maxlength="20">
+        <button type="submit">Find reservation</button>
+      </form>
+      <div id="pnrResult"></div>
+    </section>
+  </div>
+  <div id="message" aria-live="polite"></div>
+</main>
+<footer>RailConnect demo application | Do not use for real travel bookings</footer>
+<script>
+const api = (path, options={}) => fetch(path, {
+  headers: {'Content-Type':'application/json', ...(options.headers || {})}, ...options
+});
+const message = (text, ok=true) => {
+  const el=document.getElementById('message'); el.textContent=text; el.className=ok?'ok':'err';
+};
+async function loadTrains() {
+  try {
+    const r=await api('/api/trains'); if(!r.ok) throw new Error(await r.text());
+    const trains=await r.json();
+    document.getElementById('trains').innerHTML='';
+    const select=document.getElementById('trainId'); select.innerHTML='';
+    trains.forEach(t=>{
+      const div=document.createElement('div'); div.className='train';
+      div.textContent=`${t.trainNumber} — ${t.name}: ${t.source} → ${t.destination}`;
+      document.getElementById('trains').appendChild(div);
+      const opt=document.createElement('option'); opt.value=t.id;
+      opt.textContent=`${t.trainNumber} ${t.name} (${t.source} to ${t.destination})`;
+      select.appendChild(opt);
+    });
+    if(!trains.length) document.getElementById('trains').textContent='No trains available.';
+  } catch(e) { message('Could not load trains: '+e.message,false); }
+}
+document.getElementById('loadTrains').addEventListener('click',loadTrains);
+document.getElementById('bookingForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const payload={
+    trainId:Number(document.getElementById('trainId').value),
+    passengerName:document.getElementById('passengerName').value.trim(),
+    age:Number(document.getElementById('age').value),
+    travelDate:document.getElementById('travelDate').value,
+    seats:Number(document.getElementById('seats').value)
+  };
+  try {
+    const r=await api('/api/reservations',{method:'POST',body:JSON.stringify(payload)});
+    const data=await r.json(); if(!r.ok) throw new Error(data.message||'Booking failed');
+    message(`Booking successful! Your PNR is ${data.pnr}. Keep it safe.`);
+    document.getElementById('pnr').value=data.pnr;
+  } catch(err) { message(err.message,false); }
+});
+document.getElementById('pnrForm').addEventListener('submit',async e=>{
+  e.preventDefault(); const pnr=document.getElementById('pnr').value.trim();
+  try {
+    const r=await api('/api/reservations/'+encodeURIComponent(pnr));
+    const data=await r.json(); if(!r.ok) throw new Error(data.message||'PNR not found');
+    document.getElementById('pnrResult').textContent=
+      `Passenger: ${data.passengerName} | Train: ${data.trainName} | Date: ${data.travelDate} | Seats: ${data.seats} | Status: ${data.status}`;
+  } catch(err) { document.getElementById('pnrResult').textContent=err.message; }
+});
+loadTrains();
+</script>
+</body>
+</html>
